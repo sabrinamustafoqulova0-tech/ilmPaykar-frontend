@@ -1,0 +1,47 @@
+import { NextResponse } from 'next/server'
+import type { NextRequest } from 'next/server'
+
+const PUBLIC_PATHS = ['/login', '/otp']
+const ADMIN_ROLES = ['sys_admin', 'ld_admin', 'hr_admin', 'store_admin', 'director']
+
+export function middleware(request: NextRequest) {
+  const { pathname } = request.nextUrl
+
+  // Read auth from cookies (set by client-side Zustand persist)
+  const cookieValue = request.cookies.get('paykar-auth')?.value
+
+  let authData: { state?: { isAuthenticated?: boolean; user?: { system_role?: string; role?: string } } } | null = null
+  try {
+    authData = cookieValue ? JSON.parse(decodeURIComponent(cookieValue)) : null
+  } catch {
+    authData = null
+  }
+
+  const authenticated = authData?.state?.isAuthenticated ?? false
+  const role = authData?.state?.user?.system_role ?? authData?.state?.user?.role ?? ''
+
+  const isPublicPath = PUBLIC_PATHS.some(p => pathname.startsWith(p))
+  const isAdminPath = pathname.startsWith('/admin')
+
+  // Redirect authenticated users away from auth pages
+  if (authenticated && isPublicPath) {
+    const isAdmin = ADMIN_ROLES.includes(role)
+    return NextResponse.redirect(new URL(isAdmin ? '/admin/dashboard' : '/dashboard', request.url))
+  }
+
+  // Redirect unauthenticated users to login
+  if (!authenticated && !isPublicPath) {
+    return NextResponse.redirect(new URL('/login', request.url))
+  }
+
+  // Admin route protection
+  if (authenticated && isAdminPath && !ADMIN_ROLES.includes(role)) {
+    return NextResponse.redirect(new URL('/dashboard', request.url))
+  }
+
+  return NextResponse.next()
+}
+
+export const config = {
+  matcher: ['/((?!_next/static|_next/image|favicon.ico|api).*)'],
+}
